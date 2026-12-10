@@ -12,14 +12,12 @@ concurrency:
 permissions:
   contents: read
 
-# Runners : runners auto-hébergés du studio si les variables de dépôt RUNNER_LINUX / RUNNER_WINDOWS existent
-# (ex. ["self-hosted","vps-joa"] et ["self-hosted","pc-windows"]), sinon runners de GitHub.
-# Dépôt PUBLIC : une PR venue d'un fork (code non relu) ne tourne JAMAIS sur un runner du studio.
+# Runners : TOUJOURS ceux de GitHub (décision de Boss, 2026-12-11). Dépôt PUBLIC : une PR de fork exécute du code
+# non relu, donc aucun runner auto-hébergé du studio ici (exception à la règle des runners du studio).
 jobs:
   linux:
     name: fmt, clippy, tests (Linux)
-    runs-on: ${{ fromJSON((github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.RUNNER_LINUX || '"ubuntu-latest"') }}
-    # Conteneur jetable : même système sur les deux runners, rien d'installé sur la machine hôte.
+    runs-on: ubuntu-latest
     container: rust:1-bookworm
     timeout-minutes: 30
     steps:
@@ -38,16 +36,14 @@ jobs:
 
   windows:
     name: clippy, tests (Windows)
-    runs-on: ${{ fromJSON((github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.RUNNER_WINDOWS || '"windows-latest"') }}
+    runs-on: windows-latest
     timeout-minutes: 30
     defaults:
       run:
         shell: powershell
     steps:
       - uses: actions/checkout@v5
-      # Runner de GitHub seulement : sur pc-windows, la chaîne Rust est déjà installée (jamais `rustup default`).
-      - if: runner.environment == 'github-hosted'
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -61,7 +57,7 @@ jobs:
 
   audit:
     name: audit des dépendances
-    runs-on: ${{ fromJSON((github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.RUNNER_LINUX || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     container: rust:1-bookworm
     timeout-minutes: 20
     steps:
