@@ -5,32 +5,66 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
+# Runners : runners auto-hébergés du studio si les variables de dépôt RUNNER_LINUX / RUNNER_WINDOWS existent
+# (ex. ["self-hosted","vps-joa"] et ["self-hosted","pc-windows"]), sinon runners de GitHub.
+# Dépôt PUBLIC : une PR venue d'un fork (code non relu) ne tourne JAMAIS sur un runner du studio.
 jobs:
-  check:
-    name: fmt, clippy, tests
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  linux:
+    name: fmt, clippy, tests (Linux)
+    runs-on: ${{ fromJSON((github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.RUNNER_LINUX || '"ubuntu-latest"') }}
+    # Conteneur jetable : même système sur les deux runners, rien d'installé sur la machine hôte.
+    container: rust:1-bookworm
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - uses: actions/checkout@v5
+      - run: rustup component add rustfmt clippy
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-      - run: cargo run -q -p mcf-cli -- check examples --strict
-      - run: cargo run -q -p mcf-cli -- run examples/hello --strict
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      # Un exemple = un projet (un seul `main` par projet) : vérifier chaque dossier à part.
+      - name: Exemples (mcf check --strict)
+        run: |
+          for d in examples/*/; do
+            cargo run -q --locked -p mcf-cli -- check "$d" --strict
+          done
+      - run: cargo run -q --locked -p mcf-cli -- run examples/hello --strict
+
+  windows:
+    name: clippy, tests (Windows)
+    runs-on: ${{ fromJSON((github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.RUNNER_WINDOWS || '"windows-latest"') }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v5
+      # Runner de GitHub seulement : sur pc-windows, la chaîne Rust est déjà installée (jamais `rustup default`).
+      - if: runner.environment == 'github-hosted'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Exemples (mcf check --strict)
+        run: |
+          foreach ($d in Get-ChildItem -Directory examples) {
+            cargo run -q --locked -p mcf-cli -- check $d.FullName --strict
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
   audit:
     name: audit des dépendances
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.RUNNER_LINUX || '"ubuntu-latest"') }}
+    container: rust:1-bookworm
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v5
       - run: cargo install --locked cargo-audit
       - run: cargo audit
