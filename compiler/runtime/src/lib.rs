@@ -23,7 +23,7 @@ mod config;
 mod value;
 mod view;
 
-pub use view::{render_view, ui_stub_modules, ViewSession};
+pub use view::{render_view, ui_stub_modules, LocalSession, ViewSession};
 
 pub use value::{deep_copy, equal, StructValue, Value};
 
@@ -178,6 +178,7 @@ fn run_here<W: Write>(
             current: 0,
             ready: VecDeque::new(),
             timers: BTreeMap::new(),
+            time: Clock::machine(),
             seq: 0,
             clock: 0,
             failure: None,
@@ -285,8 +286,10 @@ struct World<'o, W> {
     /// Seule tâche autorisée à s'exécuter.
     current: usize,
     ready: VecDeque<usize>,
-    /// (échéance virtuelle en ms, n° d'ordre) → (tâche, échéance réelle).
-    timers: BTreeMap<(u64, u64), (usize, Instant)>,
+    /// (échéance virtuelle en ms, n° d'ordre) → (tâche, échéance réelle en ms de `time`).
+    timers: BTreeMap<(u64, u64), (usize, u64)>,
+    /// Temps réel des minuteries.
+    time: Clock,
     seq: u64,
     /// Horloge virtuelle (ms) : avance seulement quand une minuterie se déclenche, ce qui rend
     /// l'ordre des réveils indépendant de la vitesse de la machine.
@@ -299,6 +302,28 @@ struct World<'o, W> {
     listeners: Vec<ListenerSlot>,
     /// Attendre réellement une minuterie (`mcf run`) ou rendre la main à l'hôte (session).
     blocking: bool,
+}
+
+/// Temps réel des minuteries, en millisecondes, monotone.
+enum Clock {
+    /// Horloge de la machine, depuis l'ouverture (`mcf run`, [`view::ViewSession`]).
+    Machine(Instant),
+    /// Temps donné par l'hôte ([`view::LocalSession::set_time`]) : un navigateur n'a pas
+    /// d'horloge système accessible au runtime (WebAssembly).
+    Host(u64),
+}
+
+impl Clock {
+    fn machine() -> Self {
+        Clock::Machine(Instant::now())
+    }
+
+    fn now(&self) -> u64 {
+        match self {
+            Clock::Machine(start) => u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+            Clock::Host(t) => *t,
+        }
+    }
 }
 
 /// Valeur de `World::current` quand aucune tâche ne s'exécute : tout est fini ou suspendu sur
@@ -330,13 +355,19 @@ impl<W: Write> World<'_, W> {
         let Some((&key, &(next, deadline))) = self.timers.iter().next() else {
             return Pick::Nothing;
         };
-        let now = Instant::now();
+        let now = self.time.now();
         if deadline > now {
             if !self.blocking {
                 return Pick::Idle;
             }
-            let _ = self.out.flush();
-            std::thread::sleep(deadline - now);
+            match &mut self.time {
+                Clock::Machine(_) => {
+                    let _ = self.out.flush();
+                    std::thread::sleep(Duration::from_millis(deadline - now));
+                }
+                // L'hôte ne sait pas attendre (navigateur) : le temps saute à l'échéance.
+                Clock::Host(t) => *t = deadline,
+            }
         }
         self.timers.remove(&key);
         self.clock = self.clock.max(key.0);
@@ -564,6 +595,9 @@ struct Program<'a> {
     dirs: &'a [PathBuf],
     /// Racine du projet : aucun `.cfg` n'est lu en dehors (D51).
     root: PathBuf,
+    /// Profondeur d'appels avant MCF0406 : [`MAX_CALL_DEPTH`], moins si la pile de l'hôte est
+    /// petite ([`view::LocalSession`]).
+    max_depth: usize,
     tables: Vec<Table>,
     roots: Vec<usize>,
     /// Par fichier : nom importé → (table d'origine, nom).
@@ -601,6 +635,7 @@ impl<'a> Program<'a> {
             files,
             dirs,
             root: PathBuf::new(),
+            max_depth: MAX_CALL_DEPTH,
             tables: Vec::new(),
             roots: Vec::new(),
             imports: vec![HashMap::new(); modules.len()],
@@ -941,8 +976,8 @@ impl<'env, 'o, 'a, W: Write> Interp<'env, 'o, 'a, W> {
             let mut w = self.wm();
             let key = (w.clock.saturating_add(ms), w.seq);
             w.seq += 1;
-            w.timers
-                .insert(key, (id, Instant::now() + Duration::from_millis(ms)));
+            let deadline = w.time.now().saturating_add(ms);
+            w.timers.insert(key, (id, deadline));
             w.tasks[id].state = TaskState::Sleeping(key);
         }
         self.suspend(None).await
@@ -1266,13 +1301,16 @@ impl<'env, 'o, 'a, W: Write> Interp<'env, 'o, 'a, W> {
     ) -> Res<Value> {
         let p = self.p;
         let f = &p.funcs[id];
-        if self.calls.len() >= MAX_CALL_DEPTH {
+        if self.calls.len() >= self.p.max_depth {
             let span = called_at.map_or(f.decl.name.span, |(_, s)| s);
             return Err(self.error_with(
                 Diagnostic::new(
                     &codes::STACK_OVERFLOW,
                     span,
-                    format!("récursion trop profonde : plus de {MAX_CALL_DEPTH} appels imbriqués"),
+                    format!(
+                        "récursion trop profonde : plus de {} appels imbriqués",
+                        self.p.max_depth
+                    ),
                 )
                 .suggestion("vérifier la condition d'arrêt de la fonction récursive"),
             ));
@@ -1504,11 +1542,14 @@ impl<'env, 'o, 'a, W: Write> Interp<'env, 'o, 'a, W> {
         let Some(h) = p.handlers.get(event).and_then(|hs| hs.get(index)) else {
             return Err(self.internal(called_at.1, "gestionnaire d'événement inconnu"));
         };
-        if self.calls.len() >= MAX_CALL_DEPTH {
+        if self.calls.len() >= self.p.max_depth {
             return Err(self.error(
                 &codes::STACK_OVERFLOW,
                 called_at.1,
-                format!("trop d'événements imbriqués : plus de {MAX_CALL_DEPTH} appels"),
+                format!(
+                    "trop d'événements imbriqués : plus de {} appels",
+                    self.p.max_depth
+                ),
             ));
         }
         let mut locals: Locals = h

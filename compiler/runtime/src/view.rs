@@ -10,6 +10,8 @@
 //!
 //! Les futures des tâches ne sont pas `Send` : toute la session vit dans un **fil de travail**
 //! (à grande pile) lancé par [`ViewSession::with`] ; [`ViewSession`] n'en est que la télécommande.
+//! Sans fil système (WebAssembly), [`LocalSession`] fait le même travail dans le fil de
+//! l'appelant, avec le temps donné par l'hôte.
 //!
 //! Une vue n'a pas d'effet : rien ici n'écrit dans les globales pendant le calcul de la vue. Les
 //! appels de fonctions `.mcf` dans une expression restent permis (D55), la vérification des
@@ -203,10 +205,7 @@ impl ViewSession {
 
     /// Calcule la vue avec l'état actuel.
     pub fn view(&mut self) -> Result<Node, Failure> {
-        match self.call(Cmd::View) {
-            Some(Reply::Tree(r)) => r,
-            _ => Err(lost()),
-        }
+        self.call(Cmd::View).map_or_else(|| Err(lost()), reply_tree)
     }
 
     /// Traite un événement de l'élément désigné par `path` (indices d'enfants depuis la racine
@@ -226,28 +225,21 @@ impl ViewSession {
             event,
             text: text.map(str::to_string),
         };
-        match self.call(cmd) {
-            Some(Reply::Handled(r)) => r,
-            _ => Err(lost()),
-        }
+        self.call(cmd).map_or_else(|| Err(lost()), reply_handled)
     }
 
     /// Relance les tâches dont l'attente (`sleep`) est échue ; ne bloque jamais. Rend `true`
     /// si au moins une tâche a avancé : la vue est alors à recalculer. À appeler régulièrement
     /// par l'hôte (à chaque image, ou sur une minuterie).
     pub fn tick(&mut self) -> Result<bool, Failure> {
-        match self.call(Cmd::Tick) {
-            Some(Reply::Ticked(r)) => r,
-            _ => Err(lost()),
-        }
+        self.call(Cmd::Tick)
+            .map_or_else(|| Err(lost()), reply_ticked)
     }
 
     /// Ce que `print` a écrit depuis le dernier appel.
     pub fn take_output(&mut self) -> String {
-        match self.call(Cmd::TakeOutput) {
-            Some(Reply::Output(text)) => text,
-            _ => String::new(),
-        }
+        self.call(Cmd::TakeOutput)
+            .map_or_else(String::new, reply_output)
     }
 }
 
@@ -266,38 +258,27 @@ fn worker<'a>(
 ) {
     let mut program = Program::build(modules, files, dirs);
     program.root = root.to_path_buf();
-    let offset = modules.len() - ui.len();
-    let mut cx = ViewCx {
-        components: HashMap::new(),
-        ui,
-        offset,
-        current: Vec::new(),
-        instances: Vec::new(),
-        states: Rc::new(RefCell::new(HashMap::new())),
-        actions: Vec::new(),
-        count: 0,
-        wrapped: false,
-    };
-    for (i, u) in ui.iter().enumerate() {
-        for decl in &u.components {
-            cx.components.insert(
-                decl.name.name.as_str(),
-                Component {
-                    decl,
-                    file: offset + i,
-                },
-            );
+    let mut out: Vec<u8> = Vec::new();
+    let shared = new_shared(&mut out, &program, Clock::machine());
+    let mut worker = Worker::new(&program, &shared, ui, modules.len(), component);
+    while let Ok(cmd) = commands.recv() {
+        if replies.send(worker.handle(cmd)).is_err() {
+            break;
         }
     }
-    let mut out: Vec<u8> = Vec::new();
-    let shared = Shared {
+}
+
+/// État partagé d'une session neuve : aucune tâche, minuteries sur `time`, sans attente réelle.
+fn new_shared<'o>(out: &'o mut Vec<u8>, program: &Program<'_>, time: Clock) -> Shared<'o, Vec<u8>> {
+    Shared {
         world: RefCell::new(World {
-            out: &mut out,
+            out,
             globals: vec![None; program.globals.len()],
             tasks: Vec::new(),
             current: IDLE,
             ready: VecDeque::new(),
             timers: BTreeMap::new(),
+            time,
             seq: 0,
             clock: 0,
             failure: None,
@@ -305,22 +286,124 @@ fn worker<'a>(
             listeners: Vec::new(),
             blocking: false,
         }),
-    };
-    let queue: Rc<Queue<'_>> = Rc::new(RefCell::new(Vec::new()));
-    let mut worker = Worker {
-        program: &program,
-        shared: &shared,
-        queue,
-        scheduler: Scheduler::new(),
-        cx: Rc::new(RefCell::new(cx)),
-        initialized: Rc::new(Cell::new(false)),
-        component: component.to_string(),
-        tree: None,
-    };
-    while let Ok(cmd) = commands.recv() {
-        if replies.send(worker.handle(cmd)).is_err() {
-            break;
+    }
+}
+
+/// Interface vivante **dans le fil de l'appelant**, sans fil système ni horloge de la machine :
+/// la forme qu'il faut à WebAssembly (navigateur), où les fils et `Instant` n'existent pas.
+///
+/// - Le temps vient de l'hôte : [`LocalSession::set_time`] avant [`LocalSession::tick`]
+///   (navigateur : `performance.now()`). Un calcul de vue qui dort fait sauter ce temps à
+///   l'échéance au lieu d'attendre.
+/// - La pile est celle de l'appelant : `max_depth` borne les appels imbriqués (MCF0406) pour
+///   qu'une récursion profonde soit une erreur MCF et pas un débordement de pile.
+/// - Le programme et ses sources restent en mémoire **jusqu'à la fin du processus** (une page
+///   web = une session) : ouvrir beaucoup de sessions dans un même processus fait grossir la
+///   mémoire. Pour un hôte natif, préférer [`ViewSession`].
+pub struct LocalSession {
+    worker: Worker<'static, 'static, 'static>,
+}
+
+impl LocalSession {
+    /// `code` : les modules `.mcf` ; `files` et `dirs` : ceux de `code` puis ceux de `ui`.
+    pub fn open(
+        code: Vec<Module>,
+        ui: Vec<UiModule>,
+        files: Vec<SourceFile>,
+        dirs: Vec<PathBuf>,
+        root: PathBuf,
+        component: &str,
+        max_depth: usize,
+    ) -> LocalSession {
+        let ui: &'static [UiModule] = Box::leak(ui.into_boxed_slice());
+        let ui_refs: &'static [&'static UiModule] =
+            Box::leak(ui.iter().collect::<Vec<_>>().into_boxed_slice());
+        let stubs = ui_stub_modules(ui_refs);
+        let modules: &'static [Module] = Box::leak(
+            code.into_iter()
+                .chain(stubs)
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+        );
+        let module_refs: Vec<&'static Module> = modules.iter().collect();
+        let files: &'static [SourceFile] = Box::leak(files.into_boxed_slice());
+        let dirs: &'static [PathBuf] = Box::leak(dirs.into_boxed_slice());
+        let mut program = Program::build(&module_refs, files, dirs);
+        program.root = root;
+        program.max_depth = max_depth.min(MAX_CALL_DEPTH);
+        let program: &'static Program<'static> = Box::leak(Box::new(program));
+        let out: &'static mut Vec<u8> = Box::leak(Box::default());
+        let shared: &'static Shared<'static, Vec<u8>> =
+            Box::leak(Box::new(new_shared(out, program, Clock::Host(0))));
+        LocalSession {
+            worker: Worker::new(program, shared, ui_refs, module_refs.len(), component),
         }
+    }
+
+    /// Temps de l'hôte en millisecondes (horloge monotone, origine libre). Un temps plus petit
+    /// que le précédent est ignoré : le temps ne recule jamais.
+    pub fn set_time(&mut self, ms: u64) {
+        let mut w = self.worker.shared.world.borrow_mut();
+        if let Clock::Host(t) = &mut w.time {
+            *t = (*t).max(ms);
+        }
+    }
+
+    /// Voir [`ViewSession::view`].
+    pub fn view(&mut self) -> Result<Node, Failure> {
+        reply_tree(self.worker.handle(Cmd::View))
+    }
+
+    /// Voir [`ViewSession::dispatch`].
+    pub fn dispatch(
+        &mut self,
+        path: &[usize],
+        event: Event,
+        text: Option<&str>,
+    ) -> Result<bool, Failure> {
+        reply_handled(self.worker.handle(Cmd::Dispatch {
+            path: path.to_vec(),
+            event,
+            text: text.map(str::to_string),
+        }))
+    }
+
+    /// Voir [`ViewSession::tick`] ; le temps est celui du dernier [`LocalSession::set_time`].
+    pub fn tick(&mut self) -> Result<bool, Failure> {
+        reply_ticked(self.worker.handle(Cmd::Tick))
+    }
+
+    /// Ce que `print` a écrit depuis le dernier appel.
+    pub fn take_output(&mut self) -> String {
+        reply_output(self.worker.handle(Cmd::TakeOutput))
+    }
+}
+
+fn reply_tree(r: Reply) -> Result<Node, Failure> {
+    match r {
+        Reply::Tree(r) => r,
+        _ => Err(lost()),
+    }
+}
+
+fn reply_handled(r: Reply) -> Result<bool, Failure> {
+    match r {
+        Reply::Handled(r) => r,
+        _ => Err(lost()),
+    }
+}
+
+fn reply_ticked(r: Reply) -> Result<bool, Failure> {
+    match r {
+        Reply::Ticked(r) => r,
+        _ => Err(lost()),
+    }
+}
+
+fn reply_output(r: Reply) -> String {
+    match r {
+        Reply::Output(text) => text,
+        _ => String::new(),
     }
 }
 
@@ -338,6 +421,49 @@ struct Worker<'env, 'o, 'a> {
 }
 
 impl<'env, 'o, 'a> Worker<'env, 'o, 'a> {
+    /// `modules` : nombre total de modules (code puis un par interface).
+    fn new(
+        program: &'env Program<'a>,
+        shared: &'env Shared<'o, Vec<u8>>,
+        ui: &'a [&'a UiModule],
+        modules: usize,
+        component: &str,
+    ) -> Self {
+        let offset = modules - ui.len();
+        let mut cx = ViewCx {
+            components: HashMap::new(),
+            ui,
+            offset,
+            current: Vec::new(),
+            instances: Vec::new(),
+            states: Rc::new(RefCell::new(HashMap::new())),
+            actions: Vec::new(),
+            count: 0,
+            wrapped: false,
+        };
+        for (i, u) in ui.iter().enumerate() {
+            for decl in &u.components {
+                cx.components.insert(
+                    decl.name.name.as_str(),
+                    Component {
+                        decl,
+                        file: offset + i,
+                    },
+                );
+            }
+        }
+        Worker {
+            program,
+            shared,
+            queue: Rc::new(RefCell::new(Vec::new())),
+            scheduler: Scheduler::new(),
+            cx: Rc::new(RefCell::new(cx)),
+            initialized: Rc::new(Cell::new(false)),
+            component: component.to_string(),
+            tree: None,
+        }
+    }
+
     fn handle(&mut self, cmd: Cmd) -> Reply {
         match cmd {
             Cmd::View => Reply::Tree(match self.run_op(Op::Render, true) {

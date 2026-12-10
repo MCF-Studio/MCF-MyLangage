@@ -1,6 +1,6 @@
 # Cible web (phase 11) — spécification
 
-**Statut :** spécification validée (D58 à D65). Rien n'est encore implémenté : la cible Bevy (MCF Engine) passe en premier (D66), la couche d'affichage est partagée entre les deux cibles : voir [affichage.md](affichage.md) (D68).
+**Statut :** spécification validée (D58 à D65). Depuis le 2026-12-11, le langage est découplé de MCF Engine (D70) : la cible web est la suite de la phase 11. Fait : couche d'affichage commune ([affichage.md](affichage.md), D68), session sans fil système avec le temps donné par l'hôte (`LocalSession`, D71). Reste : vues sans effets (MCF0716), crate WebAssembly, `mcf build --target web`.
 
 Cahier des charges 1.2 : §15 (export web autonome, distribuable sans l'IDE), §13 (affichage des `.uimcf`), §26 (rien ne transite en clair, aucune donnée vers MCF Studio). La phase 11 tient aussi l'engagement de D56 : **une fonction qui a des effets de bord est refusée dans une vue**.
 
