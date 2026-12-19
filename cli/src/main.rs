@@ -6,6 +6,7 @@
 mod html;
 mod live;
 mod serve;
+mod studio_page;
 mod view_cmd;
 
 use mcf_diagnostics::{codes, SourceFile};
@@ -23,6 +24,8 @@ Usage :
   mcf run <fichier|dossier> [--strict] [--no-hints]
   mcf view <dossier> [--component Nom] [--out page.html] [--format json] [--serve [--port N]]
              (calcule la vue d'un composant .uimcf : page HTML d'aperçu, ou JSON)
+  mcf studio <dossier> [--component Nom] [--port N]
+             (atelier local : aperçu vivant de l'interface et éditeur de code ; = view --serve)
   mcf describe errors|keywords [--format text|json]
   mcf version
 
@@ -107,6 +110,7 @@ fn main() -> ExitCode {
         "check" => check(&opts),
         "run" => run(&opts),
         "view" => view_cmd::view(&opts),
+        "studio" => studio(&opts),
         "describe" => describe(&opts),
         "version" | "--version" | "-V" => {
             println!("mcf {}", env!("CARGO_PKG_VERSION"));
@@ -125,6 +129,15 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// `mcf studio <dossier>` : atelier local (aperçu + éditeur), voir `serve.rs`.
+fn studio(opts: &Options) -> ExitCode {
+    let [target] = opts.positional.as_slice() else {
+        eprintln!("mcf studio : un dossier est attendu\n\n{USAGE}");
+        return ExitCode::from(2);
+    };
+    serve::studio(Path::new(target), opts.component.clone(), opts.port)
 }
 
 /// Fichiers d'un projet : `.mcf`, `.uimcf` et `.cfg` du dossier et de ses sous-dossiers. Pour un

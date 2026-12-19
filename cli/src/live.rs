@@ -73,6 +73,13 @@ async function send(el, event, text) {
 
 async function apply(r) {
   const data = await r.json();
+  if (data.broken) {
+    root.replaceChildren();
+    const lines = data.broken.map(d => (d.file ? d.file + (d.start ? ':' + d.start.line : '') + ' ' : '') + d.id + ' : ' + d.message);
+    errBox.textContent = 'Le projet a des erreurs : l\'aperçu attend une correction.\n' + lines.join('\n');
+    errBox.style.display = 'block';
+    return;
+  }
   if (data.error) { errBox.textContent = data.error; errBox.style.display = 'block'; return; }
   errBox.style.display = 'none';
   if (data.idle) return;

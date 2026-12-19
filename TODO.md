@@ -19,6 +19,13 @@
 5. **Tests navigateur** (Playwright, Chromium et Firefox) en CI : affichage, clic, saisie, panneau d'erreur,
    refus en `http:`, aucune requête sortante.
 
+## Atelier (`mcf studio`)
+
+Fait le 2026-12-19 : onglets Aperçu / Code dans `mcf view --serve` (alias `mcf studio`), éditeur sans
+dépendance (coloration, numéros de ligne, vérification pendant la frappe, erreurs soulignées, Ctrl+S qui
+recharge l'aperçu, console des `print`). Suites possibles : complétion des noms, aller à la définition,
+renommer un fichier, aperçu à côté du code (écran partagé), formatage (`mcf fmt`).
+
 ## Plus tard
 
 - Pile par appel MCF élevée (~35 Kio en debug, ~6,8 Kio en release, mesure du 2026-12-11) : chercher à la

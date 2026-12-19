@@ -92,11 +92,12 @@ cargo build --release
 ./target/release/mcf check examples/                    # vérifier un projet
 ./target/release/mcf run examples/hello                 # l'exécuter (à partir de func main(): Void)
 ./target/release/mcf check examples/ --format json --strict
+./target/release/mcf studio examples/ui-demo             # atelier : aperçu vivant + éditeur de code
 ./target/release/mcf describe errors                    # toutes les erreurs possibles
 ./target/release/mcf describe keywords
 ```
 
-> Aujourd'hui MCF **analyse** le code (syntaxe, noms, scopes, imports entre fichiers, types, DualType, structures et énumérations) et l'**exécute** avec un interpréteur (`mcf run`), tâches concurrentes comprises (`start` / `await`). Il vérifie aussi les configurations `.cfg` et les interfaces `.uimcf`. L'affichage des interfaces (backend web) et le backend natif viendront ensuite : voir la [feuille de route](ROADMAP.md).
+> Aujourd'hui MCF **analyse** le code (syntaxe, noms, scopes, imports entre fichiers, types, DualType, structures et énumérations) et l'**exécute** avec un interpréteur (`mcf run`), tâches concurrentes comprises (`start` / `await`). Il vérifie aussi les configurations `.cfg` et les interfaces `.uimcf`. `mcf studio` ouvre un **atelier local** dans le navigateur : l'onglet *Aperçu* montre l'interface vivante (clics, saisie), l'onglet *Code* édite les fichiers du projet avec coloration, vérification pendant la frappe et Ctrl+S qui recharge l'aperçu. La cible web autonome (`mcf build --target web`) et le backend natif viendront ensuite : voir la [feuille de route](ROADMAP.md).
 
 ## 🤝 Participer
 
@@ -127,7 +128,9 @@ compiler/diagnostics   identifiants d'erreurs stables, rendu texte et JSON
 compiler/syntax        lexer, AST, parser
 compiler/semantic      résolution des noms, scopes, imports, types, structures
 compiler/runtime       interpréteur (`mcf run`)
-cli                    l'exécutable `mcf`
+compiler/view          arbre de vue des interfaces et changements d'affichage
+compiler/web           runtime WebAssembly pour le navigateur
+cli                    l'exécutable `mcf` (et l'atelier `mcf studio`)
 tests/conformance      programmes valides / invalides avec l'erreur attendue
 tests/execution        programmes exécutés et leur sortie attendue
 examples               exemples MCF

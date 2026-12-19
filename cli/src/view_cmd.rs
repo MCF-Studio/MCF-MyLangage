@@ -10,6 +10,15 @@ use mcf_semantic::check_project;
 use crate::{html, load_sources, Format, Options};
 
 pub fn view(opts: &Options) -> ExitCode {
+    // `--serve` : l'atelier (aperçu vivant + éditeur), qui sait aussi attendre la correction
+    // d'un projet qui a des erreurs.
+    if opts.serve {
+        let [target] = opts.positional.as_slice() else {
+            eprintln!("mcf view : un chemin est attendu");
+            return ExitCode::from(2);
+        };
+        return crate::serve::studio(Path::new(target), opts.component.clone(), opts.port);
+    }
     let sources = match load_sources("view", opts) {
         Ok(s) => s,
         Err(code) => return code,
@@ -77,33 +86,6 @@ pub fn view(opts: &Options) -> ExitCode {
                 .unwrap_or_default()
         })
         .collect();
-    if opts.serve {
-        let stubs = mcf_runtime::ui_stub_modules(&ui_modules);
-        let all: Vec<_> = modules.iter().copied().chain(stubs.iter()).collect();
-        return mcf_runtime::ViewSession::with(
-            &all,
-            &ui_modules,
-            &ordered,
-            &dirs,
-            &root,
-            &component,
-            |session| {
-                // Le premier calcul signale tout de suite une erreur de vue, avant d'ouvrir le serveur.
-                if let Err(err) = session.view() {
-                    let d = &err.diagnostic;
-                    eprintln!("erreur[{}] {}: {}", d.code.id, d.code.name, d.message);
-                    return ExitCode::from(3);
-                }
-                match crate::serve::serve(session, &component, opts.port) {
-                    Ok(()) => ExitCode::SUCCESS,
-                    Err(e) => {
-                        eprintln!("mcf view : serveur impossible : {e}");
-                        ExitCode::from(2)
-                    }
-                }
-            },
-        );
-    }
     let node =
         match mcf_runtime::render_view(&modules, &ui_modules, &ordered, &dirs, &root, &component) {
             Ok(n) => n,
