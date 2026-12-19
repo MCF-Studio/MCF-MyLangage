@@ -533,13 +533,31 @@ impl Server {
             text.to_string()
         };
         // Écriture dans un fichier voisin puis renommage : jamais de fichier à moitié écrit.
-        let tmp = parent.join(format!(
-            ".{}.mcf-tmp",
-            path.file_name()
-                .map(|n| n.to_string_lossy())
-                .unwrap_or_default()
-        ));
-        std::fs::write(&tmp, content).map_err(|e| format!("écriture impossible : {e}"))?;
+        // Le fichier temporaire a un nom aléatoire et il est créé en mode exclusif
+        // (`create_new`) : un fichier ou un lien déjà présent à cet endroit n'est jamais suivi.
+        let base = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (tmp, mut file) = (0..8)
+            .find_map(|_| {
+                let tmp = parent.join(format!(".{base}.{}.mcf-tmp", &random_key()[..16]));
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&tmp)
+                    .ok()
+                    .map(|f| (tmp, f))
+            })
+            .ok_or("écriture impossible : fichier temporaire impossible à créer")?;
+        let written = file
+            .write_all(content.as_bytes())
+            .and_then(|()| file.sync_all());
+        drop(file);
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("écriture impossible : {e}"));
+        }
         std::fs::rename(&tmp, &path).map_err(|e| {
             let _ = std::fs::remove_file(&tmp);
             format!("écriture impossible : {e}")
