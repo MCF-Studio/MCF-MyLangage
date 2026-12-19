@@ -6,10 +6,11 @@
 ## Cible web (phase 11), dans l'ordre
 
 1. ~~**Vues sans effets — MCF0716**~~ : fait le 2026-12-19 (`compiler/semantic/src/effects.rs`, D72 validée).
-2. **Crate WebAssembly** (`compiler/web`, `cdylib`, cible `wasm32-unknown-unknown`) : exporte une
-   `LocalSession` (D71) avec une ABI à la main (pointeur + longueur, JSON des changements de vue). Aucune
-   dépendance tierce (pas de wasm-bindgen). Taille de pile au lien : ~7 Mio pour 1 000 appels
-   (`-C link-arg=-zstack-size=…`) ; `max_depth` en accord.
+2. ~~**Crate WebAssembly**~~ : fait le 2026-12-19 (`compiler/web`, `mcf-web`). ABI dans `src/abi.rs`
+   (tampons JSON, aucun import), test réel sous Node en CI (`tests/wasm_smoke.mjs`). Profondeur par défaut
+   **500** : la pile native de V8 (~1 Mio) déborde vers 1 000 appels, avant la pile WebAssembly (8 Mio).
+   `.wasm` release : 1,26 Mo (à réduire : `opt-level = "z"`, LTO). `loadConfig` et `main` pas encore
+   gérés côté web (fichiers `.cfg` en mémoire : étape 4).
 3. **`mcf.js`** : couche mince qui applique les changements au DOM (`textContent`, styles propriété par
    propriété), envoie clics et saisies, appelle `set_time(performance.now())` puis `tick` à chaque image.
 4. **`mcf build --target web`** (D63–D65) : dossier statique `build/web/` (index.html, mcf.js, app.js,

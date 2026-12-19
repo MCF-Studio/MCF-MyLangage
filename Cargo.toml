@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["compiler/diagnostics", "compiler/syntax", "compiler/config", "compiler/semantic", "compiler/runtime", "compiler/view", "cli"]
+members = ["compiler/diagnostics", "compiler/syntax", "compiler/config", "compiler/semantic", "compiler/runtime", "compiler/view", "compiler/web", "cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,6 +20,7 @@ mcf-config = { path = "compiler/config" }
 mcf-semantic = { path = "compiler/semantic" }
 mcf-runtime = { path = "compiler/runtime" }
 mcf-view = { path = "compiler/view" }
+mcf-web = { path = "compiler/web" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

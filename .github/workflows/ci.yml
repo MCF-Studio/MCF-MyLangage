@@ -55,6 +55,21 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+  web:
+    name: runtime WebAssembly (build + Node)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cargo build -p mcf-web --release --target wasm32-unknown-unknown --locked
+      - run: node compiler/web/tests/wasm_smoke.mjs target/wasm32-unknown-unknown/release/mcf_web.wasm
+
   audit:
     name: audit des dépendances
     runs-on: ubuntu-latest

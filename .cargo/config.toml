@@ -1,0 +1,5 @@
+# Cible web (compiler/web) : pile WebAssembly de 8 Mio, assez pour DEFAULT_MAX_DEPTH (500)
+# appels MCF imbriqués en release (~6,8 Kio par appel). La pile par défaut (1 Mio) ferait
+# déborder la page avant l'erreur MCF0406.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=-zstack-size=8388608"]

@@ -118,6 +118,7 @@ impl Diagnostic {
 }
 
 /// Fichier source avec index des débuts de ligne pour convertir les offsets.
+#[derive(Clone, Debug)]
 pub struct SourceFile {
     pub name: String,
     pub text: String,

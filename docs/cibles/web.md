@@ -1,6 +1,6 @@
 # Cible web (phase 11) — spécification
 
-**Statut :** spécification validée (D58 à D65). Depuis le 2026-12-11, le langage est découplé de MCF Engine (D70) : la cible web est la suite de la phase 11. Fait : couche d'affichage commune ([affichage.md](affichage.md), D68), session sans fil système avec le temps donné par l'hôte (`LocalSession`, D71), vues sans effets (MCF0716, D72). Reste : crate WebAssembly, `mcf build --target web`.
+**Statut :** spécification validée (D58 à D65). Depuis le 2026-12-11, le langage est découplé de MCF Engine (D70) : la cible web est la suite de la phase 11. Fait : couche d'affichage commune ([affichage.md](affichage.md), D68), session sans fil système avec le temps donné par l'hôte (`LocalSession`, D71), vues sans effets (MCF0716, D72), runtime WebAssembly (`compiler/web`, crate `mcf-web` : ABI à la main, changements de vue en JSON, choix de la racine MCF0717/MCF0718). Reste : `mcf.js`, `mcf build --target web`.
 
 Cahier des charges 1.2 : §15 (export web autonome, distribuable sans l'IDE), §13 (affichage des `.uimcf`), §26 (rien ne transite en clair, aucune donnée vers MCF Studio). La phase 11 tient aussi l'engagement de D56 : **une fonction qui a des effets de bord est refusée dans une vue**.
 

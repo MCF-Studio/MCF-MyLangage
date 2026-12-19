@@ -1,0 +1,28 @@
+[package]
+name = "mcf-web"
+description = "Runtime MCF pour le navigateur (WebAssembly) : interface vivante et changements de vue en JSON"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT OR Apache-2.0"
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+mcf-diagnostics.workspace = true
+mcf-syntax.workspace = true
+mcf-semantic.workspace = true
+mcf-runtime.workspace = true
+mcf-view.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# Pas `workspace = true` : les fonctions exportées vers JavaScript demandent `#[no_mangle]`,
+# que le lint `unsafe_code` signale. Le code reste sans bloc `unsafe` : seul le module `abi`
+# lève l'interdiction, pour ces attributs (voir src/abi.rs).
+[lints.rust]
+unsafe_code = "deny"
