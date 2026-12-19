@@ -5,7 +5,7 @@
 
 ## Cible web (phase 11), dans l'ordre
 
-1. ~~**Vues sans effets — MCF0716**~~ : fait le 2026-12-19 (`compiler/semantic/src/effects.rs`, D72 à valider).
+1. ~~**Vues sans effets — MCF0716**~~ : fait le 2026-12-19 (`compiler/semantic/src/effects.rs`, D72 validée).
 2. **Crate WebAssembly** (`compiler/web`, `cdylib`, cible `wasm32-unknown-unknown`) : exporte une
    `LocalSession` (D71) avec une ABI à la main (pointeur + longueur, JSON des changements de vue). Aucune
    dépendance tierce (pas de wasm-bindgen). Taille de pile au lien : ~7 Mio pour 1 000 appels
@@ -24,4 +24,4 @@
   réduire dans l'interpréteur.
 - Programme web sérialisé « sans sources ni commentaires » (web.md §1) : choisir le format (AST sérialisé ou
   sources sans commentaires) avant l'étape 4.
-- Valider D70 (cible web comme suite), D71 (`LocalSession`) et D72 (précisions de MCF0716) avec Aroun.
+- Valider D70 (cible web comme suite) et D71 (`LocalSession`) avec Aroun.
