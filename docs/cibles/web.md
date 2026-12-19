@@ -1,6 +1,6 @@
 # Cible web (phase 11) — spécification
 
-**Statut :** spécification validée (D58 à D65). Depuis le 2026-12-11, le langage est découplé de MCF Engine (D70) : la cible web est la suite de la phase 11. Fait : couche d'affichage commune ([affichage.md](affichage.md), D68), session sans fil système avec le temps donné par l'hôte (`LocalSession`, D71). Reste : vues sans effets (MCF0716), crate WebAssembly, `mcf build --target web`.
+**Statut :** spécification validée (D58 à D65). Depuis le 2026-12-11, le langage est découplé de MCF Engine (D70) : la cible web est la suite de la phase 11. Fait : couche d'affichage commune ([affichage.md](affichage.md), D68), session sans fil système avec le temps donné par l'hôte (`LocalSession`, D71), vues sans effets (MCF0716, D72). Reste : crate WebAssembly, `mcf build --target web`.
 
 Cahier des charges 1.2 : §15 (export web autonome, distribuable sans l'IDE), §13 (affichage des `.uimcf`), §26 (rien ne transite en clair, aucune donnée vers MCF Studio). La phase 11 tient aussi l'engagement de D56 : **une fonction qui a des effets de bord est refusée dans une vue**.
 
@@ -98,6 +98,16 @@ Une fonction a un effet si son corps (ou une fonction qu'elle appelle, de proche
 - utilise `emit`, `start emit`, `start`, `await`, `sleep`, `on X => f`, `cancel()`, `stop()`, `print` ou `loadConfig`.
 
 Une valeur est **fraîche** si c'est une variable locale qui n'a jamais reçu autre chose qu'un littéral (structure, tableau) ou un `duplicate(…)`. Construire une liste filtrée dans une variable locale reste donc permis ; modifier un paramètre (partagé, D30) ne l'est pas. Dans le doute, le compilateur considère qu'il y a un effet.
+
+Précisions d'implémentation (D72) :
+
+- une valeur **simple** (`Bool`, `Int`, `Float`, `String`, `Char`, `Byte`, `DateTime`, énumération) est copiée : la ranger dans une locale fraîche (`_noms.push(_j.nom)`, `_l.texte = titre()`) la laisse fraîche ;
+- une valeur partagée rangée dans une locale fraîche (`_l.push(_joueur)`, `_l = _param`) la rend partagée pour la suite de la fonction ; une locale qui reçoit ailleurs dans la fonction une valeur qui n'est pas visiblement fraîche (`_l = autre`) n'est jamais fraîche, même avant cette ligne (boucles) ;
+- `self`, les paramètres et les variables de `foreach` ne sont jamais frais ;
+- la vérification couvre toute expression d'un `.uimcf` hors actions et `bind` : vue, styles, propriétés, valeurs initiales des `state` et des `prop` ;
+- la chaîne affichée est la plus courte ; la récursion sans effet est permise.
+
+Le diagnostic JSON porte la chaîne dans le champ `note`.
 
 Erreur MCF0716, avec la chaîne qui mène à l'effet :
 

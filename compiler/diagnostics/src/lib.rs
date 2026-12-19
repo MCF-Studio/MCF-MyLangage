@@ -62,6 +62,8 @@ pub struct Diagnostic {
     pub expected: Option<String>,
     pub received: Option<String>,
     pub suggestion: Option<String>,
+    /// Précision sur plusieurs étapes (ex. : chaîne d'appels jusqu'à un effet de bord).
+    pub note: Option<String>,
 }
 
 impl Diagnostic {
@@ -74,6 +76,7 @@ impl Diagnostic {
             expected: None,
             received: None,
             suggestion: None,
+            note: None,
         }
     }
 
@@ -89,6 +92,11 @@ impl Diagnostic {
 
     pub fn suggestion(mut self, value: impl Into<String>) -> Self {
         self.suggestion = Some(value.into());
+        self
+    }
+
+    pub fn note(mut self, value: impl Into<String>) -> Self {
+        self.note = Some(value.into());
         self
     }
 
@@ -190,6 +198,9 @@ impl SourceFile {
         if let Some(r) = &diag.received {
             out.push_str(&format!("{pad} = reçu : {r}\n"));
         }
+        if let Some(n) = &diag.note {
+            out.push_str(&format!("{pad} = note : {n}\n"));
+        }
         if let Some(s) = &diag.suggestion {
             out.push_str(&format!("{pad} = suggestion : {s}\n"));
         }
@@ -213,6 +224,7 @@ impl SourceFile {
             "expected": diag.expected,
             "received": diag.received,
             "suggestion": diag.suggestion,
+            "note": diag.note,
         })
     }
 }

@@ -208,6 +208,8 @@ impl Analyzer {
             }
         }
 
+        // Toute expression d'un `.uimcf` est une vue (D62), sauf les actions et `bind`.
+        self.effects.in_view = true;
         let mut uses = Vec::new();
         for &(file, m) in files {
             self.file = file;
@@ -228,6 +230,7 @@ impl Analyzer {
                 }
             }
         }
+        self.effects.in_view = false;
         self.check_component_cycles(&components, &uses);
     }
 
@@ -823,6 +826,13 @@ impl Analyzer {
     /// Action d'un événement (D55) : appel d'une fonction MCF sans résultat, `emit`, ou
     /// affectation d'un `state` du composant.
     fn check_action(&mut self, v: &UiValue, ctx: &mut Ctx) {
+        // Une action est faite pour modifier l'état : les effets y sont permis.
+        self.effects.in_view = false;
+        self.check_action_inner(v, ctx);
+        self.effects.in_view = true;
+    }
+
+    fn check_action_inner(&mut self, v: &UiValue, ctx: &mut Ctx) {
         let table = ctx.table;
         match v {
             UiValue::Expr(e) => {
@@ -1093,7 +1103,7 @@ impl Analyzer {
 }
 
 /// Chemin `a`, `A.b` d'une expression faite seulement de noms.
-fn expr_path(e: &Expr) -> Option<Path> {
+pub(crate) fn expr_path(e: &Expr) -> Option<Path> {
     match &e.kind {
         ExprKind::Name { ident } => Some(Path {
             segments: vec![ident.clone()],

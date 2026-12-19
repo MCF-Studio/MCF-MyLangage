@@ -1,0 +1,26 @@
+// Une vue appelle des fonctions sans effet ; une action peut en avoir.
+import joueurs;
+import meilleur;
+import titre;
+import noms;
+import ligne;
+import bonus;
+import somme;
+import marquer;
+
+ui Tableau {
+    state choix: Int = somme(3);
+
+    view {
+        Box {
+            Text(titre());
+            Text(meilleur.etiquette());
+            Text(ligne(meilleur).texte);
+            Text("Bonus : " + bonus(meilleur), visible: noms(joueurs).length() > 0);
+            foreach (_n in noms(joueurs)) do {
+                Text(_n);
+            }
+            Button("Marquer", onClick: marquer);
+        }
+    }
+}

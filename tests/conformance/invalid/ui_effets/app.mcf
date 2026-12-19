@@ -1,0 +1,64 @@
+// attendu: aucun
+event Score(_n: Int);
+
+struct Compteur {
+    valeur: Int;
+
+    func lire(): Int {
+        self.valeur = self.valeur + 1;
+        return self.valeur;
+    }
+}
+
+total: Int = 0;
+noms: Array<String> = ["Ada"];
+compteur: Compteur = Compteur { valeur: 0 };
+
+func trace(_n: Int): Int {
+    print(_n);
+    return _n;
+}
+
+func formater(_n: Int): String {
+    return "Score : " + trace(_n);
+}
+
+func resume(): String {
+    return formater(total);
+}
+
+func compter(): Int {
+    total = total + 1;
+    return total;
+}
+
+func allonger(_liste: Array<String>): Int {
+    _liste.push("x");
+    return _liste.length();
+}
+
+func annoncer(): Bool {
+    emit Score(total);
+    return true;
+}
+
+// La locale reçoit un paramètre : elle n'est plus fraîche.
+func pollue(_liste: Array<String>): Int {
+    _l: Array<String> = [];
+    _l = _liste;
+    _l.push("y");
+    return 0;
+}
+
+// Effet atteint par une récursion croisée.
+func ping(_n: Int): Int {
+    if (_n > 0) then {
+        return pong(_n - 1);
+    }
+    return 0;
+}
+
+func pong(_n: Int): Int {
+    sleep(1);
+    return ping(_n);
+}

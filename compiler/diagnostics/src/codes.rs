@@ -162,4 +162,5 @@ codes! {
     UI_MISSING_VIEW = "MCF0713", Ui, Error, "Composant `ui` sans `view`.";
     UI_RECURSIVE_COMPONENT = "MCF0714", Ui, Error, "Composant qui s'inclut lui-même sans condition : il ne s'afficherait jamais.";
     UI_LOGIC_NOT_ALLOWED = "MCF0715", Ui, Error, "Logique dans un `.uimcf` : elle s'écrit dans un fichier `.mcf`.";
+    UI_VIEW_SIDE_EFFECT = "MCF0716", Ui, Error, "Fonction avec effet de bord appelée depuis une vue : une vue recalculée ne doit rien modifier.";
 }

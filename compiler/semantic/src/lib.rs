@@ -16,9 +16,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use mcf_config::{Schema, SchemaRef};
-use mcf_diagnostics::{codes, Diagnostic, Span};
+use mcf_diagnostics::{codes, Diagnostic, SourceFile, Span};
 use mcf_syntax::ast::*;
 
+mod effects;
 pub mod types;
 mod ui;
 pub use types::Ty;
@@ -91,7 +92,13 @@ pub fn check_project(sources: &[Source]) -> Vec<Vec<Diagnostic>> {
         .filter(|(_, p)| !p.diagnostics.iter().any(|d| d.is_error()))
         .map(|(k, p)| (mcf.len() + k, &p.module))
         .collect();
-    let (mut semantic, uses) = analyze_project(&modules, &ui_files);
+    // Noms et lignes des fichiers, dans l'ordre des modules (chaînes d'appels de MCF0716).
+    let located: Vec<SourceFile> = mcf
+        .iter()
+        .chain(&ui)
+        .map(|&i| SourceFile::new(sources[i].name.clone(), sources[i].text.clone()))
+        .collect();
+    let (mut semantic, uses) = analyze_project(&modules, &ui_files, located);
     let mut out: Vec<Vec<Diagnostic>> = vec![Vec::new(); sources.len()];
     let syntax = parsed
         .into_iter()
@@ -312,7 +319,7 @@ impl Typed {
 type Narrowings = Vec<(String, Ty)>;
 
 pub fn analyze(modules: &[&Module]) -> Vec<Vec<Diagnostic>> {
-    analyze_project(modules, &[]).0
+    analyze_project(modules, &[], Vec::new()).0
 }
 
 /// `ui_files` : (indice dans `modules`, contenu) des `.uimcf` à vérifier ; leur module dans
@@ -320,8 +327,11 @@ pub fn analyze(modules: &[&Module]) -> Vec<Vec<Diagnostic>> {
 fn analyze_project(
     modules: &[&Module],
     ui_files: &[(usize, &UiModule)],
+    sources: Vec<SourceFile>,
 ) -> (Vec<Vec<Diagnostic>>, Vec<ConfigUse>) {
     let mut a = Analyzer {
+        effects: effects::EffectState::default(),
+        sources,
         configs: HashSet::new(),
         config_uses: Vec::new(),
         tables: Vec::new(),
@@ -393,6 +403,11 @@ struct Analyzer {
     started: HashSet<FuncId>,
     /// Boucles `while` sans aucun point de suspension possible : (fonction, fichier, endroit).
     loops_without_pause: Vec<(FuncId, usize, Span)>,
+    /// Effets de bord des fonctions (vues sans effets, MCF0716).
+    effects: effects::EffectState,
+    /// Fichiers dans l'ordre des modules, pour situer une étape d'une chaîne d'appels (vide
+    /// quand les sources ne sont pas connues).
+    sources: Vec<SourceFile>,
 }
 
 fn path_text(path: &Path) -> String {
@@ -1359,6 +1374,11 @@ impl Analyzer {
     ) {
         self.enter_body(ret.clone());
         self.current_func = Some((self.file, f.name.span.start));
+        let shown = match &receiver {
+            Some(ty) => format!("{ty}.{}", f.name.name),
+            None => f.name.name.clone(),
+        };
+        self.effects_enter(shown, &f.body);
         if let (Some(ty), Some(frame)) = (receiver, self.frames.last_mut()) {
             frame
                 .locals
@@ -1382,6 +1402,7 @@ impl Analyzer {
                 .suggestion("ajouter un `return` à la fin, ou une branche `else` qui retourne"),
             );
         }
+        self.effects_leave();
         self.current_func = None;
         self.leave_body();
     }
@@ -1910,6 +1931,8 @@ impl Analyzer {
                     self.expect_assignable(&value.ty, &ty, init.span);
                     Some(value.ty)
                 });
+                // Avant la déclaration : la valeur initiale ne voit pas encore la locale.
+                self.effects_local(v, init_ty.as_ref(), table);
                 self.declare_local(&v.name, ty.clone());
                 // Une locale DualType initialisée a un type actif connu.
                 if let Some(t) = init_ty {
@@ -1978,6 +2001,7 @@ impl Analyzer {
                 }
                 let v = self.check_expr(value, table);
                 self.expect_assignable(&v.ty, &t.declared, value.span);
+                self.effect_assign(target, value, &v.ty, target.span, table);
                 // Après `x = valeur`, le type actif de x est celui de la valeur.
                 if let ExprKind::Name { ident } = &target.kind {
                     self.forget_narrowing(&ident.name);
@@ -2073,6 +2097,8 @@ impl Analyzer {
                     }
                 }
                 self.check_emit_meta(event, meta, table);
+                let start = if *background { "start emit" } else { "emit" };
+                self.effect(format!("`{start} {}`", path_text(event)), *span);
                 // `start emit` n'exécute rien tout de suite.
                 if !background {
                     self.forget_global_narrowings();
@@ -2233,6 +2259,7 @@ impl Analyzer {
             }
             ExprKind::Call { callee, args } => self.check_call(expr, callee, args, table),
             ExprKind::Start { call } => {
+                self.effect_logic("`start`", expr.span);
                 let ty = match &call.kind {
                     ExprKind::Call { callee, args } => {
                         let t = self.check_call(call, callee, args, table).ty;
@@ -2250,10 +2277,12 @@ impl Analyzer {
                 Typed::value(ty)
             }
             ExprKind::Listen { event, handler } => {
+                self.effect_logic("un abonnement `on … =>`", expr.span);
                 self.check_listener(event, handler, table);
                 Typed::value(Ty::Listener)
             }
             ExprKind::Await { expr: inner } => {
+                self.effect_logic("`await`", expr.span);
                 let t = self.check_expr(inner, table).ty;
                 let ty = match t {
                     Ty::Task(r) => *r,
@@ -2627,6 +2656,12 @@ impl Analyzer {
             Resolved::Method { origin, .. } => *origin,
             _ => None,
         };
+        let typed_args: Vec<(&Expr, Ty)> = args
+            .iter()
+            .zip(&arg_tys)
+            .map(|(a, (t, _))| (a, t.clone()))
+            .collect();
+        self.call_effects(callee, &typed_args, &c.res, table);
         if let (ExprKind::Member { object, field }, Resolved::Method { origin: None, .. }) =
             (&callee.kind, &c.res)
         {
@@ -2757,6 +2792,7 @@ impl Analyzer {
         ) {
             return false;
         }
+        self.effect("`loadConfig`", init.span);
         for a in args {
             let t = self.check_expr(a, table);
             self.expect_assignable(&t.ty, &Ty::String, a.span);

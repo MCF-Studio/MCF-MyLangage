@@ -1,0 +1,74 @@
+// Vues sans effets (D62) : fonctions qu'une vue peut appeler.
+enum Rang { Bronze, Or }
+
+struct Joueur {
+    nom: String;
+    points: Int;
+
+    func etiquette(): String {
+        return self.nom + " (" + self.points + ")";
+    }
+
+    func ajouter(_n: Int): Void {
+        self.points = self.points + _n;
+    }
+}
+
+struct Ligne {
+    texte: String;
+    rang: Rang;
+}
+
+joueurs: Array<Joueur> = [Joueur { nom: "Ada", points: 3 }];
+meilleur: Joueur = Joueur { nom: "Linus", points: 7 };
+total: Int = 0;
+
+// Lecture seule de globales, appel d'une autre fonction sans effet.
+func titre(): String {
+    return "Joueurs : " + joueurs.length() + " / " + total;
+}
+
+// Liste neuve construite dans une locale : permis.
+func noms(_liste: Array<Joueur>): Array<String> {
+    _out: Array<String> = [];
+    foreach (_j in _liste) do {
+        _out.push(_j.nom);
+    }
+    return _out;
+}
+
+// Structure neuve modifiée champ par champ, variante d'énumération.
+func ligne(_j: Joueur): Ligne {
+    _l: Ligne = Ligne { texte: "", rang: Rang.Bronze };
+    _l.texte = _j.etiquette();
+    if (_j.points > 5) then {
+        _l.rang = Rang.Or;
+    }
+    return _l;
+}
+
+// Copie d'un paramètre, puis modification de la copie.
+func bonus(_j: Joueur): Int {
+    _copie: Joueur = duplicate(_j);
+    _copie.points = _copie.points + 10;
+    return _copie.points;
+}
+
+// Récursion sans effet.
+func somme(_n: Int): Int {
+    if (_n <= 0) then {
+        return 0;
+    }
+    return _n + somme(_n - 1);
+}
+
+// Fonctions avec effets : appelées seulement par des actions.
+func marquer(): Void {
+    total = total + 1;
+    print(total);
+    meilleur.ajouter(1);
+}
+
+func main(): Void {
+    marquer();
+}

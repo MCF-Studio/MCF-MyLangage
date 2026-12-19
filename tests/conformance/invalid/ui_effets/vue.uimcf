@@ -1,0 +1,27 @@
+// attendu: MCF0716, MCF0716, MCF0716, MCF0716, MCF0716, MCF0716, MCF0716, MCF0716, MCF0716
+import total;
+import noms;
+import compteur;
+import resume;
+import compter;
+import allonger;
+import annoncer;
+import pollue;
+import ping;
+
+ui Effets {
+    state depart: Int = compter();
+
+    view {
+        Box {
+            Text(resume());
+            Text("" + allonger(noms));
+            Text("", visible: annoncer());
+            Text("" + pollue(noms));
+            Text("" + ping(2));
+            Text("" + compteur.lire());
+            Text(noms.pop());
+            Text("" + noms.removeAt(0));
+        }
+    }
+}
